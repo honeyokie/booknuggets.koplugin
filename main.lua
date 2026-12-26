@@ -55,6 +55,10 @@ function NuggetViewer:init(reinit)
 end
 
 local BULLET = "\226\128\162 "
+local BOLD, BOLD_END = TextBoxWidget.PTF_BOLD_START, TextBoxWidget.PTF_BOLD_END
+
+local function bold(text) return BOLD .. text .. BOLD_END end
+local function unbold(text) return (text:gsub(BOLD, ""):gsub(BOLD_END, "")) end
 
 -- Chapters with nothing to learn from.
 local SKIP = {
@@ -62,7 +66,7 @@ local SKIP = {
     "bibliography", "^references", "about the author", "also by", "title ?page", "^cover", "imprint", "colophon",
     "uncopyright", "praise for", "^further reading", "^credits", "^permissions", "newsletter", "^epigraph",
     "^índice", "agradecimientos", "derechos de autor", "sobre el autor", "sobre la autora", "^notas", "bibliografía",
-    "^dedicatoria", "^portada", "créditos",
+    "^dedicatoria", "^portada", "créditos", "about the publisher", "^searchable terms", "^index of",
 }
 
 -- In a story these come before the tale begins; in non-fiction they're worth reading.
@@ -313,32 +317,34 @@ function BookNuggets:popup(title, text, points, hint)
     local ranges
     if points and #points > 0 then
         text = (hint or _("Tap any point to read it in the book.")) .. "\n\n" .. text
+        -- Positions are counted without the bold marks, which take no space on screen.
+        local plain = unbold(text)
         ranges = {}
         local at, chars = 1, 0
         for _i, p in ipairs(points) do
-            local from, to = text:find(BULLET .. p.text, at, true)
+            local mark = p.head and "\n" or BULLET
+            local from, to = plain:find(mark .. p.text .. (p.head and "\n" or ""), at, true)
             if from then
-                local first = chars + charCount(text:sub(at, from - 1)) + 1
-                local last = first + charCount(text:sub(from, to)) - 1
+                local first = chars + charCount(plain:sub(at, from - 1)) + 1
+                local last = first + charCount(plain:sub(from, to)) - 1
                 table.insert(ranges, { first, last, p })
                 at, chars = to + 1, last
+                if p.head then at, chars = to, last - 1 end
             end
         end
+        -- Links stand out in bold.
+        local names = {}
+        for _i, p in ipairs(points) do
+            for _j, l in ipairs(p.links or {}) do names["[" .. l.text .. "]"] = true end
+        end
+        if next(names) then
+            text = text:gsub("[^\n]+", function(line)
+                if line:sub(1, #BOLD) == BOLD then return end
+                return (line:gsub("%[[^%[%]]+%]", function(word) return names[word] and bold(word) end))
+            end)
+        end
     end
-    -- Links stand out in bold. These marks take no space, so the positions above stay right.
-    local marked, count = text, 0
-    if points then
-        marked, count = text:gsub("%[[^%[%]\n]+%]", function(word)
-            for _i, p in ipairs(points) do
-                for _j, l in ipairs(p.links or {}) do
-                    if word == "[" .. l.text .. "]" then
-                        return TextBoxWidget.PTF_BOLD_START .. word .. TextBoxWidget.PTF_BOLD_END
-                    end
-                end
-            end
-        end)
-    end
-    if count > 0 and marked ~= text then text = TextBoxWidget.PTF_HEADER .. marked end
+    if text:find(BOLD, 1, true) then text = TextBoxWidget.PTF_HEADER .. text end
     viewer = NuggetViewer:new{
         title = title,
         title_multilines = true,
@@ -350,16 +356,6 @@ function BookNuggets:popup(title, text, points, hint)
         on_point = function(point) self:askToOpen(point, viewer) end,
     }
     UIManager:show(viewer)
-end
-
---- The points of one chapter in the order nuggetText() prints them.
-local function pointsOf(n, chapter, kinds)
-    local out = {}
-    for _i, kind in ipairs(kinds or { "summary", "ideas", "terms", "dates", "actions", "questions" }) do
-        for _j, text in ipairs(n[kind] or {}) do table.insert(out, { text = text, chapter = chapter, links = n.links and n.links[text] })
-        end
-    end
-    return out
 end
 
 function BookNuggets:askToOpen(point, viewer)
@@ -584,7 +580,7 @@ function BookNuggets:getNuggets(chapter)
         -- "read more here" should lead somewhere.
         found.links = {}
         local links = Extractor.links(html)
-        for _i, kind in ipairs(#links > 0 and { "summary", "ideas", "terms", "dates", "actions", "questions" } or {}) do
+        for _i, kind in ipairs(#links > 0 and { "summary", "ideas", "heads", "terms", "dates", "actions", "questions" } or {}) do
             for i, point in ipairs(found[kind] or {}) do
                 local marked, has = Extractor.markLinks(point, links)
                 if #has > 0 then
@@ -607,32 +603,57 @@ end
 
 local function section(out, title, items, keep_case)
     if #items == 0 then return end
-    table.insert(out, keep_case and title or title:upper())
+    table.insert(out, bold(keep_case and title or title:upper()))
     for _i, item in ipairs(items) do table.insert(out, BULLET .. item) end
     table.insert(out, "")
 end
 
---- Key points, grouped under the book's own section headings when it has them.
-local function keyPoints(out, title, n)
-    if #n.ideas == 0 then return end
-    local kinds, seen = 0, {}
-    for _i, h in ipairs(n.heads) do
+--- The key points in print order: { text, head = true } for the book's own section headings, { text } for points.
+local function ideaRows(n)
+    local kinds, seen, rows = 0, {}, {}
+    for _i, h in ipairs(n.heads or {}) do
         if h ~= "" and not seen[h] then seen[h] = true kinds = kinds + 1 end
     end
-    if kinds < 2 then return section(out, title, n.ideas) end
-    table.insert(out, title:upper())
     local last
     for i, idea in ipairs(n.ideas) do
-        local h = n.heads[i]
-        if h ~= last and h ~= "" then
-            if last then table.insert(out, "") end
-            table.insert(out, "[ " .. h .. " ]")
-        end
+        local h = kinds >= 2 and n.heads[i] or ""
+        if h ~= last and h ~= "" then table.insert(rows, { text = h, head = true, first = last == nil }) end
         last = h
         -- "Rule 1: ..." is about to be printed as the next heading; don't say it twice.
-        if n.heads[i + 1] ~= idea then table.insert(out, BULLET .. idea) end
+        if kinds < 2 or n.heads[i + 1] ~= idea then table.insert(rows, { text = idea }) end
+    end
+    return rows
+end
+
+local function keyPoints(out, title, n)
+    if #n.ideas == 0 then return end
+    table.insert(out, bold(title:upper()))
+    for _i, row in ipairs(ideaRows(n)) do
+        if row.head then
+            if not row.first then table.insert(out, "") end
+            table.insert(out, bold(row.text))
+        else
+            table.insert(out, BULLET .. row.text)
+        end
     end
     table.insert(out, "")
+end
+
+--- The points of one chapter in the order nuggetText() prints them.
+local function pointsOf(n, chapter, kinds)
+    local out = {}
+    for _i, kind in ipairs(kinds or { "summary", "ideas", "terms", "dates", "actions", "questions" }) do
+        local rows = n[kind] or {}
+        if kind == "ideas" then rows = ideaRows(n) end
+        for _j, row in ipairs(rows) do
+            local text = type(row) == "table" and row.text or row
+            table.insert(out, {
+                text = text, chapter = chapter, links = n.links and n.links[text],
+                head = type(row) == "table" and row.head or nil,
+            })
+        end
+    end
+    return out
 end
 
 function BookNuggets:nuggetText(n, points_only)
@@ -714,7 +735,7 @@ function BookNuggets:showWholeBook(kind)
                 if kind == "actions" then
                     section(out, c.title, n.actions, true)
                 elseif #n.summary + #n.ideas + #(n.terms or {}) + #(n.dates or {}) > 0 then
-                    table.insert(out, "=== " .. c.title .. " ===")
+                    table.insert(out, bold(c.title))
                     table.insert(out, self:nuggetText(n, true))
                     table.insert(out, "")
                 end
@@ -846,7 +867,7 @@ function BookNuggets:storyText(from_xp, to_xp, end_title)
     section(out, #new > 0 and _("Also here") or _("Who was here"), firstN(known, 10))
     local tail = lastLines(part, 500)
     if tail ~= "" then
-        table.insert(out, end_title:upper())
+        table.insert(out, bold(end_title:upper()))
         table.insert(out, tail)
     end
     return util.trim(table.concat(out, "\n"))
@@ -863,12 +884,12 @@ function BookNuggets:showCatchUp()
         local out = {}
         local prev = chapters[idx - 1]
         if prev and not prev.skip then
-            table.insert(out, "=== " .. T(_("Last chapter: %1"), prev.title) .. " ===")
+            table.insert(out, bold(T(_("Last chapter: %1"), prev.title)))
             table.insert(out, self:storyText(prev.xp, c.xp, _("How it ended")))
             table.insert(out, "")
         end
         if page > c.page and doc:compareXPointers(c.xp, here) == 1 then
-            table.insert(out, "=== " .. T(_("This chapter: %1"), c.title) .. " ===")
+            table.insert(out, bold(T(_("This chapter: %1"), c.title)))
             table.insert(out, self:storyText(c.xp, here, _("Right before this page")))
         end
         local text = util.trim(table.concat(out, "\n"))
@@ -928,7 +949,8 @@ end
 
 function BookNuggets:getSavedInfo()
     local info = self.ui.doc_settings:readSetting("booknuggets_info")
-    return info and info.status and info or nil
+    -- Before check 2, a book with a similar title by someone else could be saved.
+    return info and info.status and info.check == 2 and info or nil
 end
 
 function BookNuggets:lookUp(callback)
@@ -994,7 +1016,7 @@ function BookNuggets:infoText(info)
     local out = {}
     local function add(title, body)
         if body and body ~= "" then
-            table.insert(out, title:upper())
+            table.insert(out, bold(title:upper()))
             table.insert(out, body)
             table.insert(out, "")
         end
@@ -1031,6 +1053,7 @@ function BookNuggets:showInfo(info)
         text = self:infoText(info)
     end
     local viewer
+    if text:find(BOLD, 1, true) then text = TextBoxWidget.PTF_HEADER .. text end
     viewer = TextViewer:new{
         title = info.title or _("About this book"),
         title_multilines = true,

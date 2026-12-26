@@ -97,14 +97,26 @@ local function wikiIntro(lang, search, must_have)
     end
 end
 
+--- Does the last name match any of the authors? Titles like "Switchwords" belong to several books.
+local function authorMatches(author, names)
+    if not author then return true end
+    local last = norm(author):match("(%S+)$")
+    if not last then return true end
+    for _, name in ipairs(tbl(names)) do
+        if (" " .. norm(str(name)) .. " "):find(" " .. last .. " ", 1, true) then return true end
+    end
+    return false
+end
+
 local SEARCH_FIELDS = "key,title,author_name,author_key,first_publish_year,ratings_average,ratings_count,number_of_pages_median"
 
-local function search(title, author)
+local function search(title, author, check_author)
     local url = Lookup.ol .. "/search.json?limit=5&fields=" .. SEARCH_FIELDS .. "&title=" .. enc(title)
     if author then url = url .. "&author=" .. enc(author) end
     local data, reached = getJSON(url)
     for _, doc in ipairs(tbl(tbl(data).docs)) do
-        if str(doc.title) and str(doc.key) and titleMatches(doc.title, title) then return doc, true end
+        if str(doc.title) and str(doc.key) and titleMatches(doc.title, title)
+            and authorMatches(check_author or author, doc.author_name) then return doc, true end
     end
     return nil, reached
 end
@@ -116,10 +128,10 @@ function Lookup.fetch(title, author, lang, story)
     lang = str(lang) and lang:lower():match("^%a%a") or "en"
     local short = mainTitle(title)
     local doc, reached = search(short, author)
-    if not doc and reached and author then doc = search(short) end
+    if not doc and reached and author then doc = search(short, nil, author) end
     if not doc and not reached then return { status = "offline" } end
 
-    local info = { status = "notfound", title = title, author = author }
+    local info = { check = 2, status = "notfound", title = title, author = author }
     local author_key
     if doc then
         info.status = "ok"

@@ -1,9 +1,9 @@
-version 1.6.1
-new Tapping a point now works on newer KOReader versions (2026.07 and up)
-new Links like [here] are bold, and more of them are found
-file ee3c18afe20587e942ea412e4d53186b0378b6947f955293545253ecc3dc6061 _meta.lua
+version 1.6.2
+new Section headings can be tapped, so links like "see here and here" work
+new Fixed: the book lookup could show a different book with the same title
+file 09090a9d3325be474536ddab31eff9c8a185b26b8b44fce7d6f90d5820d7414f _meta.lua
 file 044a18387c26026360a0b152822d15c4a57102b72fdd7b3c202747f03db55e2f booknuggets_extractor.lua
-file 9b0ccbc3fd2a2518851db4b241904befd6c6d0adb27dec05c37b9b19d5650e76 booknuggets_lookup.lua
+file 4d87790858ce0130effbd7d8893ced2d9b17df7deb96c680accd6669fd1cdb23 booknuggets_lookup.lua
 file 918fa2c2e919edc6a4e6797d6d7c8c53fd9673495991c14c9723d90d0bff49c0 booknuggets_names.lua
 file 1ad80adfafe432a55cd9d505ef0c280e52c2da629adaa5e9a8d85e559e91c9ba booknuggets_update.lua
-file a98a50c0a3eecee8beeab10b85a0b2c62528d68bd365ea92c642b7420192f88e main.lua
+file 27944b66e3643a774d0932c7a9a6d11003c6e09e9c1a99b0c15c5e1f9fa072d6 main.lua
