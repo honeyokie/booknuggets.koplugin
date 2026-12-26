@@ -175,6 +175,8 @@ end
 
 -- "[12]" and "word.12" style note markers.
 local function cleanSentence(s)
+    -- "(see here)" and "(see page 12)" lead nowhere outside of the book.
+    s = s:gsub("%s*%([Ss]ee [^%(%)]-here[^%(%)]*%)", ""):gsub("%s*%([Ss]ee pages? [^%(%)]*%)", "")
     s = s:gsub("%[%d+%]", ""):gsub("(%l%l%l)%d%d?%f[^%w]", "%1"):gsub("([%a%)][%.%!%?\"',;])%d+%f[^%d]", "%1"):gsub("%s+", " ")
     s = trim(s):gsub("^\226\128\162%s*", ""):gsub("^[%-%*]%s+", "")
     -- Drop a quote mark that lost its partner when the text was cut into sentences.
@@ -197,18 +199,50 @@ local function hasYou(l)
         or l:find("%f[%a]tus?%f[%A]") or l:find("%f[%a]te%f[%A]")
 end
 
-local function isAction(s, wcount)
-    if wcount < 4 or wcount > 32 or s:find("%?") or s:find('^["\']') then return false end
+-- Advice that doesn't open with the doing word itself.
+local ADVICE = {
+    "you should ", "you could try ", "you might try ", "you can start by ", "i suggest ", "i'd suggest ", "i would suggest ",
+    "i recommend ", "i'd recommend ", "i would recommend ", "i encourage you to ", "i invite you to ", "i want you to ",
+    "i'd like you to ", "a good exercise is", "the exercise is", "your task is", "your job is to ", "your assignment is",
+    "make sure to ", "make sure you ", "be sure to ", "it helps to ", "it's a good idea to ", "commit to ",
+    "te sugiero ", "te recomiendo ", "te invito a ", "deberías ", "asegúrate de ", "quiero que ",
+}
+-- "You should know that..." explains; it doesn't ask for anything.
+local NOT_ADVICE = { "you should know", "you should be able", "you should have ", "you should now", "you should not be surprised",
+    "you should feel", "you should see", "you should understand", "you should realize", "why you should", "that you should",
+    "what you should", "think you should", "if you should", "whether you should", "how you should" }
+local LEAD_IN = set[[first second third next then now finally today tonight tomorrow instead every each when if before after
+once start whenever for in on at as during primero luego después ahora hoy cada cuando si antes]]
+
+local function opensWithAction(s)
     local fw = firstWord(s)
     if not ACTION[fw] then return false end
+    -- "Focus is a decision", "practice makes perfect": a thing, not an instruction.
+    local nextw = s:lower():match("^%a+%s+([%a']+)")
+    if nextw == "is" or nextw == "are" or nextw == "was" or nextw == "can" or nextw == "will" or nextw == "makes"
+        or nextw == "has" or nextw == "and" and ACTION_SOFT[fw] then return false end
+    if ACTION_SOFT[fw] and not hasYou(s:lower()) then return false end
+    return true
+end
+
+--- Returns false, or how sure we are: 2 for a plain instruction, 1 for softer advice.
+local function isAction(s, wcount)
+    if wcount < 4 or wcount > 36 or s:find("%?") or s:find('^["\']') then return false end
     local l = s:lower()
-    if ACTION_SOFT[fw] and not hasYou(l) then return false end
     -- "Say you are..." / "Take the case of..." introduce stories, not steps.
     if l:find("^take the case") or l:find("^take, for") or l:find("^say you") or l:find("^let me")
-        or l:find("^let's ") or l:find("^think back to when") or l:find("for example") then
+        or l:find("^let's ") or l:find("^in other words") or l:find("^think back to when") or l:find("for example") then
         return false
     end
-    return true
+    if opensWithAction(s) then return 2 end
+    -- "Every morning, write..." / "Next, choose..." / "Then take your..."
+    if LEAD_IN[firstWord(s)] then
+        local rest = s:match("^[^,]+,%s*(.+)$") or s:match("^%a+%s+(.+)$")
+        if rest and opensWithAction(rest) then return 2 end
+    end
+    for _, n in ipairs(NOT_ADVICE) do if l:find(n, 1, true) then return false end end
+    for _, a in ipairs(ADVICE) do if l:find(a, 1, true) then return 1 end end
+    return false
 end
 
 --- Picks the n best items without near-duplicates, then puts them back in book order.
@@ -385,7 +419,7 @@ function Extractor.extract(text, opts)
                 questions[#questions + 1] = c
             end
         elseif complete and isAction(s, n) then
-            c.score = 1 + (c.first and 0.5 or 0) + (hasYou(l) and 1 or 0) + (ACTION_SOFT[firstWord(s)] and 0 or 1)
+            c.score = isAction(s, n) + (c.first and 0.5 or 0) + (hasYou(l) and 1 or 0) + (ACTION_SOFT[firstWord(s)] and 0 or 1)
                 + (l:find("every day") and 0.5 or 0) + (l:find("minutes") and 0.5 or 0)
             actions[#actions + 1] = c
         elseif complete and n >= 7 and n <= 38 and not s:find("https?:") and not s:find("www%.") then

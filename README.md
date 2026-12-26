@@ -33,6 +33,7 @@ It guesses what type of book you're reading, and you can change it for any book.
 
 ### Every book
 
+- Tap a point to open that part of the book, then go back to where you were
 - A pop-up recap when you finish a chapter (you can turn it off)
 - About the book and author, looked up over Wi-Fi. This shows the online description, which may hint at a story's plot.
 
@@ -44,6 +45,12 @@ It guesses what type of book you're reading, and you can change it for any book.
 - Open the top menu and go to **Tools > Book Nuggets**
 
 It floats over your page. Tap outside it to close, and you're right where you left off.
+
+### Jump to a point in the book
+
+![Tap a point, open it in the book, go back anytime](screenshots/tap-to-open.png)
+
+Tap a point to read it where the author wrote it. In stories, tap a name in **Who's who so far** or **Places so far**, then tap a line to go to it. To return, hold the bottom right corner and tap **Back to where I was reading**.
 
 ## Install
 

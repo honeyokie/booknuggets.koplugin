@@ -6,6 +6,7 @@ Book Nuggets: pulls the useful bits out of non-fiction books by itself.
 
 local ButtonDialog = require("ui/widget/buttondialog")
 local Dispatcher = require("dispatcher")
+local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local Menu = require("ui/widget/menu")
@@ -22,6 +23,29 @@ local Lookup = require("booknuggets_lookup")
 local Names = require("booknuggets_names")
 local Screen = require("device").screen
 local T = require("ffi/util").template
+
+--- Text window where tapping a point offers to open it in the book.
+local NuggetViewer = TextViewer:extend{
+    points = nil, -- { { from, to, point }, ... } as character positions
+    on_point = nil,
+}
+
+function NuggetViewer:init(reinit)
+    TextViewer.init(self, reinit)
+    local scroll = self.scroll_text_w
+    if not (self.points and scroll) then return end
+    local original = scroll.onTapScrollText
+    scroll.onTapScrollText = function(this, arg, ges)
+        local pos = this.dimen and this.text_widget:getCharPosAtXY(ges.pos.x - this.dimen.x, ges.pos.y - this.dimen.y)
+        for _i, p in ipairs(pos and self.points or {}) do
+            if pos >= p[1] and pos <= p[2] then
+                self.on_point(p[3])
+                return true
+            end
+        end
+        return original(this, arg, ges)
+    end
+end
 
 local BULLET = "\226\128\162 "
 
@@ -155,6 +179,9 @@ function BookNuggets:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table_func = function()
             local items = {}
+            if self.return_xp then
+                table.insert(items, { text = _("Back to where I was reading"), callback = function() self:goBack() end, separator = true })
+            end
             for _i, a in ipairs(self:getActions()) do table.insert(items, { text = a[1], callback = a[2] }) end
             items[#items].separator = true
             table.insert(items, {
@@ -182,9 +209,14 @@ function BookNuggets:onShowBookNuggets()
     local function row(text, func)
         table.insert(buttons, {{ text = text, callback = function() UIManager:close(dialog) func() end }})
     end
+    if self.return_xp then row(_("Back to where I was reading"), function() self:goBack() end) end
     for _i, a in ipairs(self:getActions()) do row(a[1], a[2]) end
     row(T(_("Type of book: %1"), self:typeName(self:getType())), function() self:chooseType() end)
-    row(_("Back to my page"), function() end)
+    if self.return_xp then
+        row(_("Stay on this page"), function() self.return_xp = nil end)
+    else
+        row(_("Back to my page"), function() end)
+    end
     dialog = ButtonDialog:new{ title = _("Book Nuggets"), title_align = "center", buttons = buttons }
     UIManager:show(dialog)
     return true
@@ -218,16 +250,124 @@ function BookNuggets:setupCorner()
     }})
 end
 
+local function charCount(str)
+    local _s, n = str:gsub("[^\128-\191]", "")
+    return n
+end
+
 --- A window floating over the page. The page underneath never moves; tap outside it to close.
-function BookNuggets:popup(title, text)
-    UIManager:show(TextViewer:new{
+-- points: { { text, chapter }, ... } in the order they appear; these can be tapped to open them in the book.
+function BookNuggets:popup(title, text, points, hint)
+    local viewer
+    local ranges
+    if points and #points > 0 then
+        text = (hint or _("Tap any point to read it in the book.")) .. "\n\n" .. text
+        ranges = {}
+        local at, chars = 1, 0
+        for _i, p in ipairs(points) do
+            local from, to = text:find(BULLET .. p.text, at, true)
+            if from then
+                local first = chars + charCount(text:sub(at, from - 1)) + 1
+                local last = first + charCount(text:sub(from, to)) - 1
+                table.insert(ranges, { first, last, p })
+                at, chars = to + 1, last
+            end
+        end
+    end
+    viewer = NuggetViewer:new{
         title = title,
         title_multilines = true,
         text = text,
         text_type = "lookup",
         width = math.floor(Screen:getWidth() * 0.92),
         height = math.floor(Screen:getHeight() * 0.8),
+        points = ranges,
+        on_point = function(point) self:askToOpen(point, viewer) end,
+    }
+    UIManager:show(viewer)
+end
+
+--- The points of one chapter in the order nuggetText() prints them.
+local function pointsOf(n, chapter, kinds)
+    local out = {}
+    for _i, kind in ipairs(kinds or { "summary", "ideas", "terms", "dates", "actions", "questions" }) do
+        for _j, text in ipairs(n[kind] or {}) do table.insert(out, { text = text, chapter = chapter }) end
+    end
+    return out
+end
+
+function BookNuggets:askToOpen(point, viewer)
+    local dialog
+    local preview = point.text:gsub("\n.*", "")
+    if #preview > 160 then preview = preview:sub(1, 150):gsub("%s+%S*$", "") .. "..." end
+    dialog = ButtonDialog:new{
+        title = preview,
+        buttons = {
+            {{ text = _("Read this part in the book"), callback = function()
+                UIManager:close(dialog)
+                self:openInBook(point, viewer)
+            end }},
+            {{ text = _("Cancel"), callback = function() UIManager:close(dialog) end }},
+        },
+    }
+    UIManager:show(dialog)
+end
+
+--- Finds where a point sits in the book. Quotes and dashes may differ, so it searches for plain runs of words.
+function BookNuggets:findPoint(point)
+    local doc, c = self.ui.document, point.chapter
+    local runs = {}
+    for line in point.text:gmatch("[^\n]+") do
+        for run in line:gmatch("[%w\195-\197\128-\191, ]+") do
+            local list = {}
+            for w in run:gmatch("%S+") do table.insert(list, w) end
+            for from = 1, #list, 6 do
+                local part = table.concat(list, " ", from, math.min(#list, from + 6)):gsub("[, ]+$", ""):gsub("^[, ]+", "")
+                if #part >= 8 then table.insert(runs, { part, #runs }) end
+            end
+        end
+    end
+    table.sort(runs, function(a, b)
+        local la, lb = math.min(#a[1], 24), math.min(#b[1], 24)
+        return la > lb or (la == lb and a[2] < b[2])
+    end)
+    for i = 1, math.min(#runs, 6) do
+        local ok, hits = pcall(doc.findAllText, doc, runs[i][1], true, 0, 50, false)
+        for _j, hit in ipairs(ok and hits or {}) do
+            local after_start = doc:compareXPointers(c.xp, hit.start)
+            local before_end = not c.end_xp or doc:compareXPointers(hit.start, c.end_xp) == 1
+            if after_start and after_start >= 0 and before_end then return hit.start end
+        end
+    end
+end
+
+function BookNuggets:openInBook(point, viewer)
+    local xp = self:findPoint(point)
+    if not xp and point.stay then
+        UIManager:show(InfoMessage:new{ text = _("Sorry, I couldn't find that exact line in the book.") })
+        return
+    end
+    if viewer then UIManager:close(viewer) end
+    if self.chapter_menu then
+        UIManager:close(self.chapter_menu)
+        self.chapter_menu = nil
+    end
+    -- Keep the first spot, even after hopping between several points.
+    if not self.return_xp then self.return_xp = self.ui.document:getXPointer() end
+    self.ui.link:addCurrentLocationToStack()
+    self.ui:handleEvent(Event:new("GotoXPointer", xp or point.chapter.xp, xp))
+    UIManager:show(InfoMessage:new{
+        text = (xp and _("Here it is.") or _("I couldn't find the exact line, so this is the start of its chapter."))
+            .. "\n\n" .. (self.settings.corner and _("To go back, hold the bottom right corner and tap \"Back to where I was reading\".")
+                or _("To go back, open Book Nuggets and tap \"Back to where I was reading\".")),
+        timeout = 6,
     })
+end
+
+function BookNuggets:goBack()
+    local xp = self.return_xp
+    self.return_xp = nil
+    if xp then self.ui:handleEvent(Event:new("GotoXPointer", xp)) end
 end
 
 -- Chapters ------------------------------------------------------------------
@@ -386,7 +526,7 @@ function BookNuggets:nuggetText(n, points_only)
     section(out, _("Words explained"), n.terms or {})
     section(out, _("Dates"), n.dates or {})
     if not points_only then
-        section(out, _("Try this"), n.actions)
+        section(out, _("Action steps"), n.actions)
         section(out, _("Ask yourself"), n.questions)
     end
     return util.trim(table.concat(out, "\n"))
@@ -400,7 +540,7 @@ function BookNuggets:showChapter(chapter, quiet)
         end
         return
     end
-    self:popup(chapter.title, self:nuggetText(n))
+    self:popup(chapter.title, self:nuggetText(n), pointsOf(n, chapter))
 end
 
 function BookNuggets:showCurrentChapter()
@@ -433,8 +573,12 @@ function BookNuggets:showChapterList()
         covers_fullscreen = true,
         title_bar_fm_style = true,
         onMenuSelect = function(_menu, item) item.callback() return true end,
-        close_callback = function() UIManager:close(menu) end,
+        close_callback = function()
+            UIManager:close(menu)
+            self.chapter_menu = nil
+        end,
     }
+    self.chapter_menu = menu
     if current_item then menu:switchItemTable(nil, items, current_item) end
     UIManager:show(menu)
 end
@@ -445,10 +589,12 @@ function BookNuggets:showWholeBook(kind)
     UIManager:show(wait)
     UIManager:forceRePaint()
     UIManager:nextTick(function()
-        local out = {}
+        local out, points = {}, {}
         for _i, c in ipairs(self:getChapters()) do
             if not c.skip then
                 local n = self:getNuggets(c)
+                util.arrayAppend(points, pointsOf(n, c, kind == "actions" and { "actions" }
+                    or { "summary", "ideas", "terms", "dates" }))
                 if kind == "actions" then
                     section(out, c.title, n.actions, true)
                 elseif #n.summary + #n.ideas + #(n.terms or {}) + #(n.dates or {}) > 0 then
@@ -461,7 +607,7 @@ function BookNuggets:showWholeBook(kind)
         UIManager:close(wait)
         local text = util.trim(table.concat(out, "\n"))
         self:popup(kind == "actions" and _("All action steps") or _("Key points from the whole book"),
-            text ~= "" and text or _("I didn't find any in this book."))
+            text ~= "" and text or _("I didn't find any in this book."), points)
     end)
 end
 
@@ -497,6 +643,7 @@ function BookNuggets:showNames(kind)
     if self:refuseIfNoText() then return end
     self:withWait(_("Looking back through what you've read…"), function()
         local list = Names.extract(self:getTextSoFar())[kind]
+        self.read_range = { xp = self.ui.document:getPageXPointer(1), end_xp = self.ui.document:getXPointer() }
         if #list == 0 then
             UIManager:show(InfoMessage:new{ text = _("Nobody and nowhere to show yet. Read a little more and try again.") })
             return
@@ -516,8 +663,12 @@ function BookNuggets:showNames(kind)
             covers_fullscreen = true,
             title_bar_fm_style = true,
             onMenuSelect = function(_menu, item) item.callback() return true end,
-            close_callback = function() UIManager:close(menu) end,
+            close_callback = function()
+                UIManager:close(menu)
+                self.chapter_menu = nil
+            end,
         }
+        self.chapter_menu = menu
         UIManager:show(menu)
     end)
 end
@@ -527,7 +678,11 @@ function BookNuggets:showName(n)
     section(out, _("First time you saw this name"), { n.first })
     if n.last ~= n.first then section(out, _("Most recent"), { n.last }) end
     if n.with and #n.with > 0 then section(out, _("Often seen with"), n.with) end
-    self:popup(n.name, util.trim(table.concat(out, "\n")))
+    -- Both spots are on pages already read, so opening them can't spoil anything.
+    local range = self.read_range
+    local points = range and { { text = n.first, chapter = range, stay = true } } or {}
+    if range and n.last ~= n.first then table.insert(points, { text = n.last, chapter = range, stay = true }) end
+    self:popup(n.name, util.trim(table.concat(out, "\n")), points, _("Tap a line from the book to go to it."))
 end
 
 --- Who appears between two spots, split into new faces and people already met.
