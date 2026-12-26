@@ -50,7 +50,7 @@ It floats over your page. Tap outside it to close, and you're right where you le
 
 ![Tap a point, open it in the book, go back anytime](screenshots/tap-to-open.png)
 
-Tap a point to read it where the author wrote it. In stories, tap a name in **Who's who so far** or **Places so far**, then tap a line to go to it. To return, hold the bottom right corner and tap **Back to where I was reading**.
+Tap a point to read it where the author wrote it. In stories, tap a name in **Who's who so far** or **Places so far**, then tap a line to go to it. If a point has a link in it, like "see here", it shows as [here] and you can follow it. To return, hold the bottom right corner and tap **Back to where I was reading**.
 
 ## Install
 

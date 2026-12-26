@@ -178,8 +178,6 @@ end
 
 -- "[12]" and "word.12" style note markers.
 local function cleanSentence(s)
-    -- "(see here)" and "(see page 12)" lead nowhere outside of the book.
-    s = s:gsub("%s*%([Ss]ee [^%(%)]-here[^%(%)]*%)", ""):gsub("%s*%([Ss]ee pages? [^%(%)]*%)", "")
     s = s:gsub("%[%d+%]", ""):gsub("(%l%l%l)%d%d?%f[^%w]", "%1"):gsub("([%a%)][%.%!%?\"',;])%d+%f[^%d]", "%1"):gsub("%s+", " ")
     s = trim(s):gsub("^\226\128\162%s*", ""):gsub("^[%-%*]%s+", "")
     -- Drop a quote mark that lost its partner when the text was cut into sentences.
@@ -309,6 +307,58 @@ local function boldPassages(html)
         end
     end
     return out
+end
+
+local function plain(html)
+    local t = html:gsub("<[^>]+>", ""):gsub("&amp;", "&"):gsub("&quot;", '"'):gsub("&#39;", "'"):gsub("&nbsp;", " ")
+    return normalize(t)
+end
+
+--- Links in a chapter's HTML: { text, before, href }, where before is the text leading up to the link.
+function Extractor.links(html)
+    local out = {}
+    if not html then return out end
+    for from, attrs, body in html:gmatch("()<a%f[%s]([^>]*)>(.-)</a>") do
+        local href = attrs:match('href="([^"]+)"')
+        local text = plain(body):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+        if href and #text > 0 and #text < 80 then
+            -- Only look back to the start of the paragraph.
+            local back = html:sub(math.max(1, from - 600), from - 1)
+            back = back:gsub("^[^<]*>", ""):gsub(".*</?[ph]%d?%f[%s>][^>]*>", ""):gsub(".*</?li%f[%s>][^>]*>", ""):gsub(".*</?div%f[%s>][^>]*>", "")
+            local before = key(plain(back))
+            local letters = text:find("%a%a") or text:find("[\195-\197]")
+            -- Bare numbers are nearly always footnotes, unless they follow "page".
+            if letters or (text:find("^%d+$") and before:find("page$")) then
+                out[#out + 1] = { text = text, before = before:sub(-24), href = href:gsub("&amp;", "&") }
+            end
+        end
+    end
+    return out
+end
+
+--- Puts [brackets] around the links inside a point. Returns the new text and the links it holds, in order.
+function Extractor.markLinks(text, links)
+    local found, at, out = {}, 1, ""
+    for _, l in ipairs(links) do
+        local from = at
+        while true do
+            local a, b = text:find(l.text, from, true)
+            if not a then break end
+            local before = key(text:sub(1, a - 1))
+            local want = l.before
+            local n = math.min(#before, #want)
+            local same = n == 0 and before == want or n > 0 and before:sub(-n) == want:sub(-n)
+            -- A sentence may start mid-paragraph, but then at least some words must agree.
+            if same and (n >= 4 or before == "") and not text:sub(b + 1, b + 1):find("%w") then
+                out = out .. text:sub(at, a - 1) .. "[" .. l.text .. "]"
+                at = b + 1
+                found[#found + 1] = l
+                break
+            end
+            from = b + 1
+        end
+    end
+    return out .. text:sub(at), found
 end
 
 --- opts.html: the chapter's HTML, used to spot bold text.

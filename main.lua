@@ -340,7 +340,8 @@ end
 local function pointsOf(n, chapter, kinds)
     local out = {}
     for _i, kind in ipairs(kinds or { "summary", "ideas", "terms", "dates", "actions", "questions" }) do
-        for _j, text in ipairs(n[kind] or {}) do table.insert(out, { text = text, chapter = chapter }) end
+        for _j, text in ipairs(n[kind] or {}) do table.insert(out, { text = text, chapter = chapter, links = n.links and n.links[text] })
+        end
     end
     return out
 end
@@ -349,17 +350,50 @@ function BookNuggets:askToOpen(point, viewer)
     local dialog
     local preview = point.text:gsub("\n.*", "")
     if #preview > 160 then preview = preview:sub(1, 150):gsub("%s+%S*$", "") .. "..." end
-    dialog = ButtonDialog:new{
-        title = preview,
-        buttons = {
-            {{ text = _("Read this part in the book"), callback = function()
+    local buttons = {}
+    local seen = {}
+    for _i, link in ipairs(point.links or {}) do
+        local label = not seen[link.href] and self:linkLabel(link)
+        if label then
+            seen[link.href] = true
+            table.insert(buttons, {{ text = label, callback = function()
                 UIManager:close(dialog)
-                self:openInBook(point, viewer)
-            end }},
-            {{ text = _("Cancel"), callback = function() UIManager:close(dialog) end }},
-        },
-    }
+                self:followLink(link, viewer)
+            end }})
+        end
+    end
+    table.insert(buttons, {{ text = _("Read this part in the book"), callback = function()
+        UIManager:close(dialog)
+        self:openInBook(point, viewer)
+    end }})
+    table.insert(buttons, {{ text = _("Cancel"), callback = function() UIManager:close(dialog) end }})
+    dialog = ButtonDialog:new{ title = preview, buttons = buttons }
     UIManager:show(dialog)
+end
+
+--- "[here] > Rule 1: Protect the first hour", or nil when the link is broken.
+function BookNuggets:linkLabel(link)
+    local doc = self.ui.document
+    local arrow = "[" .. link.text .. "] \226\134\146 "
+    if link.href:find("^https?://") then return arrow .. link.href:match("^https?://([^/]+)") end
+    if not doc:isXPointerInDocument(link.href) then return end
+    local ok, text = pcall(doc.getTextFromXPointer, doc, link.href)
+    text = ok and text and util.trim(Extractor.normalize(text):gsub("%s+", " ")) or ""
+    if text == "" or #text > 70 then
+        local page = doc:getPageFromXPointer(link.href)
+        text = self.ui.toc:getTocTitleByPage(page)
+        text = (text and text ~= "" and text .. ", " or "") .. T(_("page %1"), page)
+    end
+    return arrow .. text
+end
+
+function BookNuggets:followLink(link, viewer)
+    if link.href:find("^https?://") then
+        -- KOReader's own window for web links (copy, QR code and so on).
+        self.ui.link:onGotoLink({ xpointer = link.href })
+        return
+    end
+    self:jumpTo(link.href, link.href, _("Here it is."), viewer)
 end
 
 --- Finds where a point sits in the book. Quotes and dashes may differ, so it searches for plain runs of words.
@@ -396,6 +430,11 @@ function BookNuggets:openInBook(point, viewer)
         UIManager:show(InfoMessage:new{ text = _("Sorry, I couldn't find that exact line in the book.") })
         return
     end
+    self:jumpTo(xp or point.chapter.xp, xp,
+        xp and _("Here it is.") or _("I couldn't find the exact line, so this is the start of its chapter."), viewer)
+end
+
+function BookNuggets:jumpTo(xp, marker_xp, message, viewer)
     if viewer then UIManager:close(viewer) end
     if self.chapter_menu then
         UIManager:close(self.chapter_menu)
@@ -404,11 +443,10 @@ function BookNuggets:openInBook(point, viewer)
     -- Keep the first spot, even after hopping between several points.
     if not self.return_xp then self.return_xp = self.ui.document:getXPointer() end
     self.ui.link:addCurrentLocationToStack()
-    self.ui:handleEvent(Event:new("GotoXPointer", xp or point.chapter.xp, xp))
+    self.ui:handleEvent(Event:new("GotoXPointer", xp, marker_xp))
     UIManager:show(InfoMessage:new{
-        text = (xp and _("Here it is.") or _("I couldn't find the exact line, so this is the start of its chapter."))
-            .. "\n\n" .. (self.settings.corner and _("To go back, hold the bottom right corner and tap \"Back to where I was reading\".")
-                or _("To go back, open Book Nuggets and tap \"Back to where I was reading\".")),
+        text = message .. "\n\n" .. (self.settings.corner and _("To go back, hold the bottom right corner and tap \"Back to where I was reading\".")
+            or _("To go back, open Book Nuggets and tap \"Back to where I was reading\".")),
         timeout = 6,
     })
 end
@@ -521,10 +559,23 @@ function BookNuggets:getNuggets(chapter)
     if self.cache[chapter.xp] then return self.cache[chapter.xp] end
     local ok, res = pcall(function()
         local text = self:getChapterText(chapter)
-        local found = Extractor.extract(text, { html = self:getChapterHTML(chapter) })
+        local html = self:getChapterHTML(chapter)
+        local found = Extractor.extract(text, { html = html })
         if self:getType() == "facts" then
             found.terms, found.dates = Extractor.facts(text)
             found.actions = {}
+        end
+        -- "read more here" should lead somewhere.
+        found.links = {}
+        local links = Extractor.links(html)
+        for _i, kind in ipairs(#links > 0 and { "summary", "ideas", "terms", "dates", "actions", "questions" } or {}) do
+            for i, point in ipairs(found[kind] or {}) do
+                local marked, has = Extractor.markLinks(point, links)
+                if #has > 0 then
+                    found[kind][i] = marked
+                    found.links[marked] = has
+                end
+            end
         end
         return found
     end)
