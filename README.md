@@ -63,6 +63,10 @@ Tap a point to read it where the author wrote it. In stories, tap a name in **Wh
 3. Copy it into KOReader's `plugins` folder (on Kobo: `.adds/koreader/plugins`).
 4. Restart KOReader.
 
+## Update
+
+With a book open and Wi-Fi on, go to **Tools > Book Nuggets > Check for updates**. It shows what's new and asks before installing. The App Store plugin can update it too.
+
 ## Good to know
 
 - It finds sentences by clues such as "the key is", bold text, lists and numbered steps. It doesn't understand the book, so some picks will be off.
@@ -73,7 +77,7 @@ Tap a point to read it where the author wrote it. In stories, tap a name in **Wh
 
 ## Privacy
 
-Your books stay on your device. Only the title and author are sent, to [Open Library](https://openlibrary.org) and Wikipedia, to look the book up. You can turn off the automatic lookup in the menu.
+Your books stay on your device. Only the title and author are sent, to [Open Library](https://openlibrary.org) and Wikipedia, to look the book up. You can turn off the automatic lookup in the menu. Checking for updates downloads files from this GitHub page, and only happens when you tap it.
 
 ---
 

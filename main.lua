@@ -5,6 +5,7 @@ Book Nuggets: pulls the useful bits out of non-fiction books by itself.
 --]]--
 
 local ButtonDialog = require("ui/widget/buttondialog")
+local ConfirmBox = require("ui/widget/confirmbox")
 local Dispatcher = require("dispatcher")
 local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
@@ -21,6 +22,7 @@ local _ = require("gettext")
 local Extractor = require("booknuggets_extractor")
 local Lookup = require("booknuggets_lookup")
 local Names = require("booknuggets_names")
+local Update = require("booknuggets_update")
 local Screen = require("device").screen
 local T = require("ffi/util").template
 
@@ -198,6 +200,11 @@ function BookNuggets:addToMainMenu(menu_items)
             toggle(_("Hold bottom right corner to open"), "corner")
             toggle(_("Pop up when I finish a chapter"), "chapter_popup")
             toggle(_("Look up books when Wi-Fi is on"), "auto_lookup")
+            items[#items].separator = true
+            table.insert(items, {
+                text_func = function() return T(_("Check for updates (you have %1)"), Update.installedVersion(self.path)) end,
+                callback = function() self:checkForUpdate() end,
+            })
             return items
         end,
     }
@@ -233,6 +240,45 @@ function BookNuggets:chooseType()
     end
     dialog = ButtonDialog:new{ title = _("What type of book is this?"), title_align = "center", buttons = buttons }
     UIManager:show(dialog)
+end
+
+function BookNuggets:checkForUpdate()
+    NetworkMgr:runWhenOnline(function()
+        self:withWait(_("Checking for a new version…"), function()
+            local mine = Update.installedVersion(self.path)
+            local info = Update.check()
+            if not info then
+                UIManager:show(InfoMessage:new{ text = _("I couldn't reach the Book Nuggets page. Check your Wi-Fi and try again.") })
+            elseif not Update.isNewer(info.version, mine) then
+                UIManager:show(InfoMessage:new{ text = T(_("You have the newest version (%1)."), mine) })
+            else
+                local text = T(_("Version %1 is ready. You have %2."), info.version, mine)
+                if #info.notes > 0 then
+                    text = text .. "\n\n" .. _("What's new:") .. "\n" .. BULLET .. table.concat(info.notes, "\n" .. BULLET)
+                end
+                UIManager:show(ConfirmBox:new{
+                    text = text,
+                    ok_text = _("Update"),
+                    cancel_text = _("Not now"),
+                    ok_callback = function() self:installUpdate(info) end,
+                })
+            end
+        end)
+    end)
+end
+
+function BookNuggets:installUpdate(info)
+    self:withWait(_("Updating Book Nuggets…"), function()
+        local ok, why = Update.install(info, self.path)
+        if ok then
+            UIManager:askForRestart(T(_("Book Nuggets %1 is installed. Restart KOReader to use it."), info.version))
+        else
+            UIManager:show(InfoMessage:new{
+                text = why == "write" and _("I couldn't save the update on this device. Check that there's free space, then try again.")
+                    or _("The update didn't download completely, so nothing was changed. Please try again in a few minutes."),
+            })
+        end
+    end)
 end
 
 --- Holding the bottom right corner opens the menu, unless that corner already does something else.
