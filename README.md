@@ -81,4 +81,6 @@ Your books stay on your device. Only the title and author are sent, to [Open Lib
 
 ---
 
+Made by [honeyokie](https://github.com/honeyokie).
+
 Screenshots show *The Wonderful Wizard of Oz* by L. Frank Baum and a made-up practice book.

@@ -2,6 +2,9 @@
 Updates Book Nuggets from its own GitHub page. Nothing is replaced until every file has arrived intact.
 
 manifest.txt on the page lists the newest version, what's new, and each file with its SHA-256.
+
+Book Nuggets for KOReader
+@author honeyokie (https://github.com/honeyokie)
 --]]--
 
 local logger = require("logger")

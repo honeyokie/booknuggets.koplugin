@@ -1,6 +1,9 @@
 --[[--
 Finds the most useful sentences in a chapter using plain rules. No network, no AI.
 Pure Lua: takes text, returns { summary = {}, ideas = {}, actions = {}, questions = {} }.
+
+Book Nuggets for KOReader
+@author honeyokie (https://github.com/honeyokie)
 --]]--
 
 local Extractor = {}

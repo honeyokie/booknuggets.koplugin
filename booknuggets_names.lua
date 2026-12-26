@@ -2,6 +2,9 @@
 Finds the people and places in a stretch of text by how their names are used. No network, no AI.
 Pure Lua: Names.extract(text) returns { people = {...}, places = {...} }, most mentioned first.
 Each entry: { name, count, first_pos, first, last, with = { names } }.
+
+Book Nuggets for KOReader
+@author honeyokie (https://github.com/honeyokie)
 --]]--
 
 local Extractor = require("booknuggets_extractor")

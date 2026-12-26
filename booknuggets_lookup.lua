@@ -1,6 +1,9 @@
 --[[--
 Looks a book up on Open Library, with Wikipedia as backup. Runs in a subprocess so reading never freezes.
 Only the title and author leave the device.
+
+Book Nuggets for KOReader
+@author honeyokie (https://github.com/honeyokie)
 --]]--
 
 local JSON = require("json")

@@ -2,6 +2,9 @@
 Book Nuggets: pulls the useful bits out of non-fiction books by itself.
 
 @module koplugin.BookNuggets
+
+Book Nuggets for KOReader
+@author honeyokie (https://github.com/honeyokie)
 --]]--
 
 local ButtonDialog = require("ui/widget/buttondialog")
