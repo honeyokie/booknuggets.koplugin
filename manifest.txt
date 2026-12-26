@@ -1,8 +1,9 @@
-version 1.6
-new Links like "here" now work: tap the point, then choose where to go
-file 5db54e5e22d39d80c66dcb2c2cabae00a4b4724fcf2c0e0b4d61569433904b7c _meta.lua
-file e5d85dc1814561a7eb19d0f9c01c69095638608d5924ff006b256a80b831d9ee booknuggets_extractor.lua
+version 1.6.1
+new Tapping a point now works on newer KOReader versions (2026.07 and up)
+new Links like [here] are bold, and more of them are found
+file ee3c18afe20587e942ea412e4d53186b0378b6947f955293545253ecc3dc6061 _meta.lua
+file 044a18387c26026360a0b152822d15c4a57102b72fdd7b3c202747f03db55e2f booknuggets_extractor.lua
 file 9b0ccbc3fd2a2518851db4b241904befd6c6d0adb27dec05c37b9b19d5650e76 booknuggets_lookup.lua
 file 918fa2c2e919edc6a4e6797d6d7c8c53fd9673495991c14c9723d90d0bff49c0 booknuggets_names.lua
 file 1ad80adfafe432a55cd9d505ef0c280e52c2da629adaa5e9a8d85e559e91c9ba booknuggets_update.lua
-file 8c8e60572c4e19f4e4aa36139aa5cf02fd45fb350074564dabda70d0d15242dd main.lua
+file a98a50c0a3eecee8beeab10b85a0b2c62528d68bd365ea92c642b7420192f88e main.lua

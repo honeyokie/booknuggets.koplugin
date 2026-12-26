@@ -311,6 +311,7 @@ end
 
 local function plain(html)
     local t = html:gsub("<[^>]+>", ""):gsub("&amp;", "&"):gsub("&quot;", '"'):gsub("&#39;", "'"):gsub("&nbsp;", " ")
+        :gsub("&#160;", " "):gsub("&#x[aA]0;", " "):gsub("&#8217;", "'"):gsub("&apos;", "'")
     return normalize(t)
 end
 
@@ -329,7 +330,9 @@ function Extractor.links(html)
             local letters = text:find("%a%a") or text:find("[\195-\197]")
             -- Bare numbers are nearly always footnotes, unless they follow "page".
             if letters or (text:find("^%d+$") and before:find("page$")) then
-                out[#out + 1] = { text = text, before = before:sub(-24), href = href:gsub("&amp;", "&") }
+                local rest = html:sub(select(2, html:find("</a>", from, true)) + 1)
+                rest = rest:sub(1, 400):gsub("</p>.*", ""):gsub("</li>.*", ""):gsub("</div>.*", ""):gsub("<[^>]*$", "")
+                out[#out + 1] = { text = text, before = before:sub(-24), after = key(plain(rest)):sub(1, 24), href = (href:gsub("&amp;", "&")) }
             end
         end
     end
@@ -344,12 +347,14 @@ function Extractor.markLinks(text, links)
         while true do
             local a, b = text:find(l.text, from, true)
             if not a then break end
-            local before = key(text:sub(1, a - 1))
-            local want = l.before
-            local n = math.min(#before, #want)
-            local same = n == 0 and before == want or n > 0 and before:sub(-n) == want:sub(-n)
-            -- A sentence may start mid-paragraph, but then at least some words must agree.
-            if same and (n >= 4 or before == "") and not text:sub(b + 1, b + 1):find("%w") then
+            -- The words on both sides must agree, as far as the point and the paragraph both reach.
+            local before, after = key(text:sub(1, a - 1)), key(text:sub(b + 1))
+            local n = math.min(#before, #l.before)
+            local m = math.min(#after, #l.after)
+            local same = (n == 0 or before:sub(-n) == l.before:sub(-n)) and (m == 0 or after:sub(1, m) == l.after:sub(1, m))
+            -- No words to compare on either side is fine only when the point is the whole paragraph.
+            if same and (n + m > 0 or #before + #after == 0) and not text:sub(b + 1, b + 1):find("%w")
+                and not text:sub(a - 1, a - 1):find("%w") then
                 out = out .. text:sub(at, a - 1) .. "[" .. l.text .. "]"
                 at = b + 1
                 found[#found + 1] = l

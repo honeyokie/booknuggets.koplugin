@@ -15,6 +15,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local Menu = require("ui/widget/menu")
 local NetworkMgr = require("ui/network/manager")
+local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextViewer = require("ui/widget/textviewer")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -37,8 +38,9 @@ local NuggetViewer = TextViewer:extend{
 
 function NuggetViewer:init(reinit)
     TextViewer.init(self, reinit)
-    local scroll = self.scroll_text_w
-    if not (self.points and scroll) then return end
+    -- Renamed in KOReader 2026.07.
+    local scroll = self.scroll_widget or self.scroll_text_w
+    if not (self.points and scroll and scroll.text_widget) then return end
     local original = scroll.onTapScrollText
     scroll.onTapScrollText = function(this, arg, ges)
         local pos = this.dimen and this.text_widget:getCharPosAtXY(ges.pos.x - this.dimen.x, ges.pos.y - this.dimen.y)
@@ -323,6 +325,20 @@ function BookNuggets:popup(title, text, points, hint)
             end
         end
     end
+    -- Links stand out in bold. These marks take no space, so the positions above stay right.
+    local marked, count = text, 0
+    if points then
+        marked, count = text:gsub("%[[^%[%]\n]+%]", function(word)
+            for _i, p in ipairs(points) do
+                for _j, l in ipairs(p.links or {}) do
+                    if word == "[" .. l.text .. "]" then
+                        return TextBoxWidget.PTF_BOLD_START .. word .. TextBoxWidget.PTF_BOLD_END
+                    end
+                end
+            end
+        end)
+    end
+    if count > 0 and marked ~= text then text = TextBoxWidget.PTF_HEADER .. marked end
     viewer = NuggetViewer:new{
         title = title,
         title_multilines = true,

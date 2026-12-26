@@ -50,7 +50,7 @@ It floats over your page. Tap outside it to close, and you're right where you le
 
 ![Tap a point, open it in the book, go back anytime](screenshots/tap-to-open.png)
 
-Tap a point to read it where the author wrote it. In stories, tap a name in **Who's who so far** or **Places so far**, then tap a line to go to it. If a point has a link in it, like "see here", it shows as [here] and you can follow it. To return, hold the bottom right corner and tap **Back to where I was reading**.
+Tap a point to read it where the author wrote it. In stories, tap a name in **Who's who so far** or **Places so far**, then tap a line to go to it. If a point has a link in it, like "see here", it shows in bold as **[here]** and you can follow it. To return, hold the bottom right corner and tap **Back to where I was reading**.
 
 ## Install
 
@@ -73,7 +73,7 @@ With a book open and Wi-Fi on, go to **Tools > Book Nuggets > Check for updates*
 - It skips lines spoken by people in a story, which means it also skips famous quotes.
 - Key points and characters work with EPUB-style books, not PDFs. The book lookup works with both.
 - It's tuned for English, with basic support for Spanish.
-- Used on a Kobo, and tested on KOReader v2025.10 for Linux.
+- Used on a Kobo, and tested on KOReader v2025.10 and v2026.07.1 for Linux.
 
 ## Privacy
 
